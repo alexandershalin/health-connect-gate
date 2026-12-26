@@ -1,0 +1,40 @@
+# Opt-in systemd oneshot unit for syncing FIT workout files into fit_workouts.sqlite3.
+# NOT enabled automatically. Leave HEALTH_FIT_ENABLED=0 until configured; see README.md ("Optional FIT workout sync").
+#
+# System unit install:
+#   sudo cp health-connect-gate-fit-sync.service health-connect-gate-fit-sync.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   # Create /etc/health-connect-gate/fit-sync.env (mode 0600, owned by root:healthgate or healthgate) with HEALTH_FIT_ENABLED=1
+#   sudo systemctl start health-connect-gate-fit-sync.service   # one-off test
+#   sudo systemctl enable --now health-connect-gate-fit-sync.timer
+#
+# User unit adaptation (e.g. when the receiver runs under a regular user account):
+#   Copy both files to ~/.config/systemd/user/, remove User=/Group=/StateDirectory=/RuntimeDirectory=/ProtectHome=,
+#   point WorkingDirectory, ExecStart, HEALTH_FIT_ROOT, HEALTH_FIT_LOCK and EnvironmentFile at user-writable paths,
+#   and run `systemctl --user daemon-reload && systemctl --user enable --now health-connect-gate-fit-sync.timer`.
+[Unit]
+Description=Health Connect Gate FIT workout sync (opt-in)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=healthgate
+Group=healthgate
+WorkingDirectory=/opt/health-connect-gate/server
+ExecStart=/usr/bin/python3 /opt/health-connect-gate/server/fit_sync.py sync
+Environment=PYTHONUNBUFFERED=1
+Environment=HEALTH_FIT_ENABLED=0
+Environment=HEALTH_FIT_ROOT=/var/lib/health-connect-gate
+Environment=HEALTH_FIT_DB=/var/lib/health-connect-gate/fit_workouts.sqlite3
+Environment=HEALTH_FIT_LOCK=/run/health-connect-gate-fit-sync/fit_sync.lock
+Environment=HEALTH_FIT_SOURCE=local
+# Optional overrides outside the repository (leading '-' ignores a missing file).
+EnvironmentFile=-/etc/health-connect-gate/fit-sync.env
+# Separate runtime directory so stopping this oneshot never removes receiver.lock.
+StateDirectory=health-connect-gate
+RuntimeDirectory=health-connect-gate-fit-sync
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

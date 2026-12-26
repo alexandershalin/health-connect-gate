@@ -1,0 +1,15 @@
+# Opt-in systemd timer for periodic FIT workout sync. NOT enabled automatically.
+# Enable only after setting HEALTH_FIT_ENABLED=1 in your EnvironmentFile and verifying a manual run.
+# Roll back: sudo systemctl disable --now health-connect-gate-fit-sync.timer
+[Unit]
+Description=Run Health Connect Gate FIT workout sync periodically
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+RandomizedDelaySec=2min
+Persistent=true
+Unit=health-connect-gate-fit-sync.service
+
+[Install]
+WantedBy=timers.target

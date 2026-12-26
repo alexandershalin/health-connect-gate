@@ -18,7 +18,7 @@ fi
 # 1. files that must never be tracked
 for f in "${files[@]}"; do
   case "$f" in
-    *.jks|*.keystore|*.p12|*.pfx|*.pem|*.key|*.apk|*.aab|*.env|.env|.env.*|local.properties|keystore.properties|signing.properties)
+    *.jks|*.keystore|*.p12|*.pfx|*.pem|*.key|*.apk|*.aab|*.env|.env|.env.*|local.properties|keystore.properties|signing.properties|*.fit|*.FIT|fit_workouts*.sqlite3*|*/fit_workouts*.sqlite3*|*credentials*.json|*client_secret*.json|*token*.json)
       report "forbidden file type tracked: $f" ;;
   esac
 done
@@ -34,6 +34,9 @@ scan "GitHub token"                  'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Z
 scan "AWS access key id"             'AKIA[0-9A-Z]{16}'
 scan "Slack token"                   'xox[baprs]-[A-Za-z0-9-]{10,}'
 scan "JSON web token"                'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
+scan "Google OAuth client secret"    'GOCSPX-[A-Za-z0-9_-]{8,}'
+scan "Google OAuth access token"     'ya29\.[A-Za-z0-9._-]{8,}'
+scan "Google service account JSON"   '"service_account"'
 scan "hard-coded credential"         '(password|passwd|secret|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'$]{6,}["'"'"']'
 scan "connection string"             '[a-z][a-z0-9+.-]*://[^/[:space:]:@]+:[^/[:space:]@]+@'
 

@@ -38,3 +38,11 @@ __pycache__/
 *.sqlite3
 *.sqlite3-*
 *.jsonl
+
+# Opt-in FIT ingest and OAuth credentials: never commit
+*.fit
+*.FIT
+fit_workouts*.sqlite3*
+*credentials*.json
+*client_secret*.json
+*token*.json

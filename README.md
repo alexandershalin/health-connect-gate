@@ -219,6 +219,62 @@ Restore: stop the service, check the copy with `sha256sum -c` and `receiver.py v
 
 This is health data: keep the directory private, use HTTPS and a strong password, and consider VPN or IP restrictions. The receiver never logs record contents or tokens.
 
+### Optional FIT workout sync
+
+If you use a watch that exports `.fit` workout files (Amazfit/Zepp, Garmin, Coros, Suunto, Wahoo) and want full workout sessions and heart-rate samples alongside Health Connect data, `server/fit_sync.py` provides an **opt-in**, standard-library-only importer.
+
+* **No watch / not needed?** Leave `HEALTH_FIT_ENABLED` unset or `0`. `receiver.py`, `health_sync.sqlite3`, the Android app, `Dockerfile`, and `compose.yaml` do not depend on or call it; `fit_sync.py sync` exits `0` immediately without creating a database, directory, or lock file.
+* **Isolated storage.** Workouts go into a separate SQLite database (`fit_workouts.sqlite3`, WAL mode, `application_id=0x46495457`, mode `0600`) with tables `ingest_files`, `sessions`, and `hr_samples`. Joining with `health_sync.sqlite3` is left read-only to downstream readers.
+* **Idempotent & fault-tolerant.** Each file runs in its own transaction. Empty (0 B) and corrupt files are recorded in `ingest_files` and skipped on subsequent runs until their size or `mtime` changes; identical content (`sha256`) is recorded as `duplicate_content`, and near-identical sessions (`start_ms ±5s`, same `sport`, `dur_s ±5s`) as `duplicate_session`.
+
+#### Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HEALTH_FIT_ENABLED` | `0` | Hard opt-in (`1`/`true`/`yes`/`on` enables `sync`). |
+| `HEALTH_FIT_ROOT` | `HEALTH_RECEIVER_ROOT` / `./data` | Base data directory. |
+| `HEALTH_FIT_DB` | `<ROOT>/fit_workouts.sqlite3` | FIT SQLite database path (mode `0600`). |
+| `HEALTH_FIT_LOCK` | `<server dir>/run/fit_sync.lock` | Separate `flock` path (independent of `receiver.lock`). |
+| `HEALTH_FIT_SOURCE` | `local` | Source backend: `local` or `gdrive`. |
+| `HEALTH_FIT_LOCAL_DIR` | *(empty)* | Input directory of `.fit` files for `local` source. |
+| `HEALTH_FIT_ARCHIVE_DIR` | *(empty)* | Optional archive for raw `.fit` files (`YYYY/MM/<sha8>_<name>.fit`, mode `0600`). |
+| `HEALTH_FIT_GDRIVE_FOLDER_ID` | *(empty)* | Google Drive folder ID (`gdrive` source only). |
+| `HEALTH_FIT_GDRIVE_CREDENTIALS` | *(empty)* | Path to OAuth `client_secret.json` outside the repository (mode `0600`). |
+| `HEALTH_FIT_GDRIVE_TOKEN` | *(empty)* | Path to OAuth `token.json` with `refresh_token` outside the repository (mode `0600`). |
+
+#### Sources: `local` vs `gdrive`
+
+* **`local` (default, simplest):** Reads `.fit` files from `HEALTH_FIT_LOCAL_DIR`. Works well with Syncthing, `rclone`, `rsync`, or manual exports from Zepp/Garmin/Coros. Requires no OAuth setup and zero network access.
+* **`gdrive` (built-in, read-only):** Lazily imported only when `HEALTH_FIT_SOURCE=gdrive`. Uses Python's `urllib.request` against Google Drive API v3 with the minimal `https://www.googleapis.com/auth/drive.readonly` scope. Run `python3 fit_sync.py auth-gdrive` once to complete the OAuth 2.0 PKCE (S256) flow and save `token.json` (mode `0600`) outside the repository.
+
+> **Google OAuth Testing token expiry (7 days):** If your Google Cloud OAuth consent screen is left in *Testing* status, Google automatically revokes `refresh_token` after **7 days** and Drive sync will stop with an auth error. Either publish your personal OAuth app to *Production* (still usable privately for a single user) or use `HEALTH_FIT_SOURCE=local` with an external sync tool such as `rclone` or Syncthing.
+
+#### CLI commands
+
+```bash
+cd server
+python3 fit_sync.py status                      # read-only config and DB counts
+python3 fit_sync.py sync                        # incremental import (no-op unless HEALTH_FIT_ENABLED=1)
+python3 fit_sync.py verify [FILE]               # read-only integrity check; exit 1 on failure
+python3 fit_sync.py backup /path/to/backup.db   # atomic online backup (mode 0600)
+python3 fit_sync.py auth-gdrive                 # one-time OAuth 2.0 PKCE flow for Drive
+```
+
+#### Optional systemd timer
+
+Templates live in [`server/deploy/health-connect-gate-fit-sync.service`](server/deploy/health-connect-gate-fit-sync.service) and [`server/deploy/health-connect-gate-fit-sync.timer`](server/deploy/health-connect-gate-fit-sync.timer). They are **not enabled automatically** and ship with `HEALTH_FIT_ENABLED=0` so accidental starts are safe no-ops.
+
+```bash
+sudo cp server/deploy/health-connect-gate-fit-sync.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+# Configure /etc/health-connect-gate/fit-sync.env (mode 0600) with HEALTH_FIT_ENABLED=1 and your source variables,
+# then test a single run before enabling the timer:
+sudo systemctl start health-connect-gate-fit-sync.service
+sudo systemctl enable --now health-connect-gate-fit-sync.timer
+```
+
+For a user-level timer (`systemctl --user`), see the adaptation note in the service file header. To disable and roll back at any time: set `HEALTH_FIT_ENABLED=0` and run `systemctl disable --now health-connect-gate-fit-sync.timer` (or with `--user`). The receiver and `health_sync.sqlite3` remain unaffected.
+
 ## Permissions and privacy
 
 * Health Connect **read** permissions only for the categories you choose, plus history and background read. Android only lets an app request what the manifest
