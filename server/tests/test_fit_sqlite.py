@@ -204,6 +204,44 @@ class TestFitSqlite(unittest.TestCase):
         with self.assertRaises(ValueError):
             FitStore(wrong_db)
 
+    def test_extended_session_fields_stored(self):
+        fit_data = build_synthetic_fit(
+            hr_values=[120, 135],
+            anaerobic_te_x10=8,
+            hr_zone_ms=[1000, 2000, 3000, 4000, 0, 0],
+            avg_speed_mmps=1500,
+            max_speed_mmps=5000,
+            total_ascent_m=20,
+            total_descent_m=18,
+            avg_alt_raw=2550,
+            max_alt_raw=2600,
+            min_alt_raw=2500,
+        )
+        with FitStore(self.db_path) as store:
+            res = store.ingest_bytes(
+                source_key="local:ext.fit",
+                source="local",
+                remote_id=None,
+                filename="ext.fit",
+                data=fit_data,
+            )
+            self.assertEqual(res.status, "ok")
+            row = store.db.execute(
+                "SELECT hr_zone_ms_json, anaerobic_te, avg_speed_mps, max_speed_mps, "
+                "total_ascent_m, total_descent_m, avg_alt_m, max_alt_m, min_alt_m "
+                "FROM sessions WHERE session_id = ?",
+                (res.canonical_session_id,),
+            ).fetchone()
+            self.assertEqual(row[0], "[1000, 2000, 3000, 4000, 0, 0]")
+            self.assertEqual(row[1], 0.8)
+            self.assertEqual(row[2], 1.5)
+            self.assertEqual(row[3], 5.0)
+            self.assertEqual(row[4], 20)
+            self.assertEqual(row[5], 18)
+            self.assertEqual(row[6], 10.0)
+            self.assertEqual(row[7], 20.0)
+            self.assertEqual(row[8], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

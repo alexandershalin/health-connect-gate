@@ -180,6 +180,15 @@ class FitWorkout:
     min_hr: Optional[int] = None
     hr_points: int = 0
     training_effect: Optional[float] = None
+    anaerobic_te: Optional[float] = None
+    hr_zone_ms: Optional[list[Optional[int]]] = None
+    avg_speed_mps: Optional[float] = None
+    max_speed_mps: Optional[float] = None
+    total_ascent_m: Optional[int] = None
+    total_descent_m: Optional[int] = None
+    avg_alt_m: Optional[float] = None
+    max_alt_m: Optional[float] = None
+    min_alt_m: Optional[float] = None
 
 
 def _decode_field(raw: bytes, base_type: int, endian: str) -> Any:
@@ -232,9 +241,18 @@ def _extract_message(raw_fields: dict[int, Any], mesg_num: int) -> dict[str, Any
                 ("total_timer_time", 8),
                 ("total_distance", 9),
                 ("total_calories", 11),
+                ("avg_speed", 14),
+                ("max_speed", 15),
                 ("avg_heart_rate", 16),
                 ("max_heart_rate", 17),
+                ("total_ascent", 22),
+                ("total_descent", 23),
                 ("total_training_effect", 24),
+                ("avg_altitude", 49),
+                ("max_altitude", 50),
+                ("time_in_hr_zone", 65),
+                ("min_altitude", 71),
+                ("total_anaerobic_training_effect", 137),
             )
             if f in raw_fields
         }
@@ -537,10 +555,42 @@ def parse_fit(data: bytes, *, verify_crc: bool = True) -> FitWorkout:
 
     # Training effect (stored scaled by 10 in FIT)
     training_effect: Optional[float] = None
+    anaerobic_te: Optional[float] = None
+    hr_zone_ms: Optional[list[Optional[int]]] = None
+    avg_speed_mps: Optional[float] = None
+    max_speed_mps: Optional[float] = None
+    total_ascent_m: Optional[int] = None
+    total_descent_m: Optional[int] = None
+    avg_alt_m: Optional[float] = None
+    max_alt_m: Optional[float] = None
+    min_alt_m: Optional[float] = None
     if primary_session:
         te = _scalar_num(primary_session.get("total_training_effect"))
         if te is not None:
             training_effect = round(te / 10.0, 2)
+        ate = _scalar_num(primary_session.get("total_anaerobic_training_effect"))
+        if ate is not None:
+            anaerobic_te = round(ate / 10.0, 2)
+        zones_raw = primary_session.get("time_in_hr_zone")
+        if isinstance(zones_raw, (list, tuple)) and zones_raw:
+            hr_zone_ms = [_scalar_int(z) for z in zones_raw]
+        avg_spd = _scalar_num(primary_session.get("avg_speed"))
+        if avg_spd is not None:
+            avg_speed_mps = round(avg_spd / 1000.0, 3)
+        max_spd = _scalar_num(primary_session.get("max_speed"))
+        if max_spd is not None:
+            max_speed_mps = round(max_spd / 1000.0, 3)
+        total_ascent_m = _scalar_int(primary_session.get("total_ascent"))
+        total_descent_m = _scalar_int(primary_session.get("total_descent"))
+        avg_alt = _scalar_num(primary_session.get("avg_altitude"))
+        if avg_alt is not None:
+            avg_alt_m = round(avg_alt / 5.0 - 500.0, 1)
+        max_alt = _scalar_num(primary_session.get("max_altitude"))
+        if max_alt is not None:
+            max_alt_m = round(max_alt / 5.0 - 500.0, 1)
+        min_alt = _scalar_num(primary_session.get("min_altitude"))
+        if min_alt is not None:
+            min_alt_m = round(min_alt / 5.0 - 500.0, 1)
 
     return FitWorkout(
         file_id=file_id,
@@ -561,4 +611,13 @@ def parse_fit(data: bytes, *, verify_crc: bool = True) -> FitWorkout:
         min_hr=min_hr,
         hr_points=len(hr_samples),
         training_effect=training_effect,
+        anaerobic_te=anaerobic_te,
+        hr_zone_ms=hr_zone_ms,
+        avg_speed_mps=avg_speed_mps,
+        max_speed_mps=max_speed_mps,
+        total_ascent_m=total_ascent_m,
+        total_descent_m=total_descent_m,
+        avg_alt_m=avg_alt_m,
+        max_alt_m=max_alt_m,
+        min_alt_m=min_alt_m,
     )

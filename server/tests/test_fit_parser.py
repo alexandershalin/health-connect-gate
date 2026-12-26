@@ -74,6 +74,15 @@ def build_synthetic_fit(
     avg_hr: int = 145,
     max_hr: int = 172,
     training_effect_x10: int = 34,
+    anaerobic_te_x10: int | None = None,
+    hr_zone_ms: list[int] | None = None,
+    avg_speed_mmps: int | None = None,
+    max_speed_mmps: int | None = None,
+    total_ascent_m: int | None = None,
+    total_descent_m: int | None = None,
+    avg_alt_raw: int | None = None,
+    max_alt_raw: int | None = None,
+    min_alt_raw: int | None = None,
     hr_values: list[int] | None = None,
     endian: str = "<",
     use_compressed_ts: bool = False,
@@ -150,7 +159,7 @@ def build_synthetic_fit(
 
     # session (mesg 18)
     if include_session:
-        body.extend(_def_msg(1, MESG_SESSION, [
+        sess_fields = [
             (253, 4, 0x86),
             (2, 4, 0x86),
             (5, 1, 0x00),
@@ -161,10 +170,9 @@ def build_synthetic_fit(
             (16, 1, 0x02),
             (17, 1, 0x02),
             (24, 1, 0x02),
-        ], endian=endian))
-        body.extend(bytes([1]))
-        body.extend(struct.pack(
-            f"{endian}IIBBIIHBBB",
+        ]
+        sess_fmt = f"{endian}IIBBIIHBBB"
+        sess_vals: list = [
             start_ts_fit + dur_ms // 1000,
             start_ts_fit,
             sport,
@@ -175,7 +183,46 @@ def build_synthetic_fit(
             avg_hr,
             max_hr,
             training_effect_x10,
-        ))
+        ]
+        if avg_speed_mmps is not None:
+            sess_fields.append((14, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(avg_speed_mmps)
+        if max_speed_mmps is not None:
+            sess_fields.append((15, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(max_speed_mmps)
+        if total_ascent_m is not None:
+            sess_fields.append((22, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(total_ascent_m)
+        if total_descent_m is not None:
+            sess_fields.append((23, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(total_descent_m)
+        if avg_alt_raw is not None:
+            sess_fields.append((49, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(avg_alt_raw)
+        if max_alt_raw is not None:
+            sess_fields.append((50, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(max_alt_raw)
+        if hr_zone_ms is not None:
+            sess_fields.append((65, 4 * len(hr_zone_ms), 0x86))
+            sess_fmt += f"{len(hr_zone_ms)}I"
+            sess_vals.extend(hr_zone_ms)
+        if min_alt_raw is not None:
+            sess_fields.append((71, 2, 0x84))
+            sess_fmt += "H"
+            sess_vals.append(min_alt_raw)
+        if anaerobic_te_x10 is not None:
+            sess_fields.append((137, 1, 0x02))
+            sess_fmt += "B"
+            sess_vals.append(anaerobic_te_x10)
+        body.extend(_def_msg(1, MESG_SESSION, sess_fields, endian=endian))
+        body.extend(bytes([1]))
+        body.extend(struct.pack(sess_fmt, *sess_vals))
 
     return _wrap_fit(
         bytes(body),
@@ -287,6 +334,30 @@ class TestFitParser(unittest.TestCase):
         w = parse_fit(data)
         self.assertEqual(w.hr_points, 2)
         self.assertEqual([hr for _, hr in w.hr_samples], [130, 140])
+
+    def test_extended_session_fields_parsed(self):
+        data = build_synthetic_fit(
+            hr_values=[120, 140],
+            anaerobic_te_x10=12,
+            hr_zone_ms=[10000, 20000, 30000, 5000, 0, 0],
+            avg_speed_mmps=1628,
+            max_speed_mmps=7690,
+            total_ascent_m=57,
+            total_descent_m=55,
+            avg_alt_raw=2532,
+            max_alt_raw=2583,
+            min_alt_raw=2514,
+        )
+        w = parse_fit(data)
+        self.assertEqual(w.anaerobic_te, 1.2)
+        self.assertEqual(w.hr_zone_ms, [10000, 20000, 30000, 5000, 0, 0])
+        self.assertEqual(w.avg_speed_mps, 1.628)
+        self.assertEqual(w.max_speed_mps, 7.69)
+        self.assertEqual(w.total_ascent_m, 57)
+        self.assertEqual(w.total_descent_m, 55)
+        self.assertEqual(w.avg_alt_m, 6.4)
+        self.assertEqual(w.max_alt_m, 16.6)
+        self.assertEqual(w.min_alt_m, 2.8)
 
 
 if __name__ == "__main__":

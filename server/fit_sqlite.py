@@ -12,6 +12,7 @@ Security and durability:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import tempfile
@@ -80,7 +81,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     hr_points INTEGER NOT NULL DEFAULT 0,
     training_effect REAL,
     raw_size INTEGER NOT NULL,
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    hr_zone_ms_json TEXT,
+    anaerobic_te REAL,
+    avg_speed_mps REAL,
+    max_speed_mps REAL,
+    total_ascent_m INTEGER,
+    total_descent_m INTEGER,
+    avg_alt_m REAL,
+    max_alt_m REAL,
+    min_alt_m REAL
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_start_ms ON sessions(start_ms);
@@ -156,6 +166,25 @@ class FitStore:
         self.db.executescript(SCHEMA_SQL)
         # executescript commits implicitly; ensure foreign_keys remains ON
         self.db.execute("PRAGMA foreign_keys = ON")
+        self._migrate_sessions_columns()
+
+    def _migrate_sessions_columns(self) -> None:
+        existing = {
+            row[1] for row in self.db.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        for col, col_type in (
+            ("hr_zone_ms_json", "TEXT"),
+            ("anaerobic_te", "REAL"),
+            ("avg_speed_mps", "REAL"),
+            ("max_speed_mps", "REAL"),
+            ("total_ascent_m", "INTEGER"),
+            ("total_descent_m", "INTEGER"),
+            ("avg_alt_m", "REAL"),
+            ("max_alt_m", "REAL"),
+            ("min_alt_m", "REAL"),
+        ):
+            if col not in existing:
+                self.db.execute(f"ALTER TABLE sessions ADD COLUMN {col} {col_type}")
 
     def close(self) -> None:
         try:
@@ -246,14 +275,19 @@ class FitStore:
         workout: FitWorkout,
         now: str,
     ) -> None:
+        hr_zone_ms_json = json.dumps(workout.hr_zone_ms) if workout.hr_zone_ms is not None else None
         self.db.execute(
             """
             INSERT INTO sessions (
                 session_id, source, manufacturer, product, filename,
                 start_utc, start_ms, dur_s, sport, sub_sport,
                 total_calories, distance_m, avg_hr, max_hr, min_hr,
-                hr_points, training_effect, raw_size, imported_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                hr_points, training_effect, raw_size, imported_at,
+                hr_zone_ms_json, anaerobic_te,
+                avg_speed_mps, max_speed_mps,
+                total_ascent_m, total_descent_m,
+                avg_alt_m, max_alt_m, min_alt_m
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -275,6 +309,15 @@ class FitStore:
                 workout.training_effect,
                 int(raw_size),
                 now,
+                hr_zone_ms_json,
+                workout.anaerobic_te,
+                workout.avg_speed_mps,
+                workout.max_speed_mps,
+                workout.total_ascent_m,
+                workout.total_descent_m,
+                workout.avg_alt_m,
+                workout.max_alt_m,
+                workout.min_alt_m,
             ),
         )
         if workout.hr_samples:
